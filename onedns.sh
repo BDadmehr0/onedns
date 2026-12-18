@@ -1,206 +1,294 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
-# -------------------- رنگ‌ها --------------------
-RED=$(tput setaf 1)
-GREEN=$(tput setaf 2)
-YELLOW=$(tput setaf 3)
-BLUE=$(tput setaf 4)
-WHITE=$(tput sgr0)
+set -u
 
-# -------------------- بنر --------------------
-banner="${BLUE}
-  ___             ____  _   _ ____  
- / _ \ _ __   ___|  _ \| \ | / ___| 
-| | | | '_ \ / _ \ | | |  \| \___ \ 
-| |_| | | | |  __/ |_| | |\  |___) | | github BDadmehr0/onedns
- \___/|_| |_|\___|____/|_| \_|____/  | V.2${WHITE}\n"
+RESOLV_CONF="${ONEDNS_RESOLV_CONF:-/etc/resolv.conf}"
+BACKUP_FILE="${ONEDNS_BACKUP_FILE:-${RESOLV_CONF}.onedns.bak}"
+INSTALL_PATH="${ONEDNS_INSTALL_PATH:-/usr/local/bin/onedns}"
 
-# -------------------- نیازمندی‌ها --------------------
-check_requirements() {
-    if ! command -v curl &> /dev/null; then
-        echo -e "${RED}Error: curl is not installed. Please install curl and try again.${WHITE}"
-        exit 1
-    fi
-}
-
-# -------------------- نصب --------------------
-install_onedns() {
-    current_script_path="$(realpath "$0")"
-    install_path="/usr/local/bin/onedns"
-
-    cp "$current_script_path" "$install_path" || {
-        echo -e "\n${RED}Installation failed: Unable to copy the script.${WHITE}"
-        exit 1
-    }
-
-    chmod +x "$install_path" || {
-        echo -e "\n${RED}Installation failed: Cannot set execute permission.${WHITE}"
-        exit 1
-    }
-
-    echo -e "\n${GREEN}Installation successful!${WHITE}"
-    echo -e "${YELLOW}You can now run OneDNS from anywhere with: sudo onedns${WHITE}\n"
-}
-
-# -------------------- حذف --------------------
-uninstall_onedns() {
-    echo -e "${YELLOW}Are you sure you want to uninstall OneDNS from your system?${WHITE}"
-    read -p "Type 'yes' to confirm: " confirm
-    if [[ "$confirm" == "yes" ]]; then
-        if [[ -f "/usr/local/bin/onedns" ]]; then
-            rm -f /usr/local/bin/onedns
-            [[ -f "/etc/resolv.conf.onedns.bak" ]] && rm -f /etc/resolv.conf.onedns.bak
-            echo -e "${GREEN}OneDNS and backup (if exists) have been removed.${WHITE}"
-        else
-            echo -e "${RED}OneDNS is not installed or already removed.${WHITE}"
-        fi
-        exit 0
-    else
-        echo -e "${GREEN}Uninstallation cancelled.${WHITE}"
-    fi
-}
-
-# -------------------- بکاپ و تغییر DNS --------------------
-change_dns() {
-    backup_file="/etc/resolv.conf.onedns.bak"
-
-    if [[ ! -f "$backup_file" ]]; then
-        cp /etc/resolv.conf "$backup_file"
-        echo -e "${YELLOW}Backup created at $backup_file${WHITE}"
-    fi
-
-    echo -e "${YELLOW}Setting DNS to: $2${WHITE}"
-    echo -e "nameserver $(echo "$2" | cut -d, -f1)" > /etc/resolv.conf
-    echo -e "nameserver $(echo "$2" | cut -d, -f2)" >> /etc/resolv.conf
-    echo -e "${GREEN}DNS successfully changed!${WHITE}\n"
-}
-
-# -------------------- بازگردانی بکاپ --------------------
-restore_backup_dns() {
-    backup_file="/etc/resolv.conf.onedns.bak"
-    if [[ -f "$backup_file" ]]; then
-        cp "$backup_file" /etc/resolv.conf
-        echo -e "${GREEN}Original DNS restored from backup.${WHITE}"
-    else
-        echo -e "${RED}No backup found. DNS has not been restored.${WHITE}"
-    fi
-}
-
-# -------------------- پنل مقدماتی --------------------
-show_intro() {
-    echo -e "$banner"
-    echo -e "${GREEN}Welcome to OneDNS — Smart DNS Switcher for Linux${WHITE}"
-    echo -e "${YELLOW}Before proceeding, make sure you're connected to the internet and running this as root.${WHITE}"
-    echo -e "${BLUE}--------------------------------------------------${WHITE}"
-    echo -e "${BLUE}[${WHITE}1${BLUE}]${WHITE} Install (system-wide)\n${BLUE}[${WHITE}2${BLUE}]${WHITE} Use in Live mode (no install)\n${BLUE}[${WHITE}00${BLUE}]${WHITE} Exit${WHITE}"
-    echo -e "${BLUE}--------------------------------------------------${WHITE}"
-}
-
-# -------------------- چک روت --------------------
-if [[ "$(id -u)" -ne 0 ]]; then
-    echo -e "\n${RED}Please run with sudo for installing or changing DNS.${WHITE}\n"
-    exit 1
-fi
-
-# -------------------- اگر نصب نشده --------------------
-installed_path="/usr/local/bin/onedns"
-if [[ "$(realpath "$0")" != "$installed_path" ]]; then
-    check_requirements
-    show_intro
-    read -p "Select: " install_option
-
-    case $install_option in
-        1)
-            install_onedns
-            exit 0
-            ;;
-        2)
-            echo -e "${GREEN}Running in live mode.${WHITE}\n"
-            ;;
-        00)
-            echo -e "\n${YELLOW}Bye bye${WHITE}\n"
-            exit 0
-            ;;
-        *)
-            echo -e "${RED}Invalid option. Exiting.${WHITE}\n"
-            exit 1
-            ;;
-    esac
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+    RED=$'\033[31m'
+    GREEN=$'\033[32m'
+    YELLOW=$'\033[33m'
+    BLUE=$'\033[34m'
+    RESET=$'\033[0m'
 else
-    echo -e "${GREEN}Running OneDNS from system path.${WHITE}\n"
+    RED=""
+    GREEN=""
+    YELLOW=""
+    BLUE=""
+    RESET=""
 fi
 
-# -------------------- تنظیمات DNS --------------------
-declare -A dns_configs
-dns_configs["default"]="10.202.10.202,10.202.10.102"
-dns_configs["electro"]="78.157.42.101,78.157.42.100"
-dns_configs["shecan"]="178.22.122.100,185.51.200.2"
-dns_configs["reset"]="8.8.8.8"
+dns_names=(google cloudflare quad9 opendns adguard default electro shecan)
+dns_labels=("Google" "Cloudflare" "Quad9" "OpenDNS" "AdGuard" "403 Online" "Electro" "Shecan")
+dns_values=(
+    "8.8.8.8,8.8.4.4"
+    "1.1.1.1,1.0.0.1"
+    "9.9.9.9,149.112.112.112"
+    "208.67.222.222,208.67.220.220"
+    "94.140.14.14,94.140.15.15"
+    "10.202.10.202,10.202.10.102"
+    "78.157.42.101,78.157.42.100"
+    "178.22.122.100,185.51.200.2"
+)
 
-# -------------------- منوی اصلی --------------------
-echo -e "$banner"
-menu_options="${BLUE}[${WHITE}1${BLUE}]${WHITE} Start DNS Options
-${BLUE}[${WHITE}2${BLUE}]${WHITE} Reset DNS (8.8.8.8)
-${BLUE}[${WHITE}5${BLUE}]${WHITE} About
-${BLUE}[${WHITE}6${BLUE}]${WHITE} Show Current DNS
-${BLUE}[${WHITE}7${BLUE}]${WHITE} Restore Original DNS from Backup
-${BLUE}[${WHITE}9${BLUE}]${WHITE} Uninstall OneDNS
-${BLUE}[${WHITE}00${BLUE}]${WHITE} Exit${WHITE}\n"
-echo -e "$menu_options"
+print_header() {
+    printf '%sOneDNS%s\n' "$BLUE" "$RESET"
+}
 
-while true; do
-    read -p "Select: " i
-    echo " "
-    case $i in
-        1)
-            echo -e "${BLUE}DNS Options:${WHITE}"
-            echo -e "${BLUE}[${WHITE}1${BLUE}]${WHITE} 403 Online\n${BLUE}[${WHITE}2${BLUE}]${WHITE} Electro (YouTube unlock)\n${BLUE}[${WHITE}3${BLUE}]${WHITE} Shecan\n${BLUE}[${WHITE}00${BLUE}]${WHITE} Back"
-            while true; do
-                read -p "Select DNS: " sub_option
-                case $sub_option in
-                    1) change_dns "default" "${dns_configs["default"]}" ;;
-                    2) change_dns "electro" "${dns_configs["electro"]}" ;;
-                    3) change_dns "shecan" "${dns_configs["shecan"]}" ;;
-                    00) break ;;
-                    *) echo -e "${RED}Invalid DNS Option${WHITE}" ;;
-                esac
-            done
+usage() {
+    cat <<EOF
+Usage: onedns [command]
+
+Commands:
+  list                 List available DNS providers
+  use <name>           Switch to a DNS provider
+  reset                Use Google DNS
+  current              Show the current resolver configuration
+  restore              Restore the original resolver configuration
+  install              Install onedns in $INSTALL_PATH
+  uninstall            Remove the installed command
+  help                 Show this help
+EOF
+}
+
+require_root() {
+    if (( EUID != 0 )); then
+        printf '%sRoot privileges are required for this operation.%s\n' "$RED" "$RESET" >&2
+        return 1
+    fi
+}
+
+backup_dns() {
+    if [[ ! -e "$BACKUP_FILE" ]]; then
+        if ! cp -p -- "$RESOLV_CONF" "$BACKUP_FILE"; then
+            printf '%sUnable to create the DNS backup.%s\n' "$RED" "$RESET" >&2
+            return 1
+        fi
+        printf '%sBackup created: %s%s\n' "$YELLOW" "$BACKUP_FILE" "$RESET"
+    fi
+}
+
+change_dns() {
+    local name="$1"
+    local servers="$2"
+    local tmp server
+    local -a server_list
+
+    require_root || return 1
+    if [[ ! -f "$RESOLV_CONF" ]]; then
+        printf '%sResolver file not found: %s%s\n' "$RED" "$RESOLV_CONF" "$RESET" >&2
+        return 1
+    fi
+    if [[ -z "$servers" ]]; then
+        printf '%sNo DNS servers were provided.%s\n' "$RED" "$RESET" >&2
+        return 1
+    fi
+
+    backup_dns || return 1
+    tmp="$(mktemp "${TMPDIR:-/tmp}/onedns.XXXXXX")" || return 1
+    if ! sed '/^[[:space:]]*nameserver[[:space:]]/d' "$RESOLV_CONF" > "$tmp"; then
+        rm -f -- "$tmp"
+        printf '%sUnable to read the resolver configuration.%s\n' "$RED" "$RESET" >&2
+        return 1
+    fi
+
+    IFS=',' read -r -a server_list <<< "$servers"
+    for server in "${server_list[@]}"; do
+        if [[ ! "$server" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+            rm -f -- "$tmp"
+            printf '%sInvalid DNS server: %s%s\n' "$RED" "$server" "$RESET" >&2
+            return 1
+        fi
+        if ! printf 'nameserver %s\n' "$server" >> "$tmp"; then
+            rm -f -- "$tmp"
+            return 1
+        fi
+    done
+
+    if ! cat "$tmp" > "$RESOLV_CONF"; then
+        rm -f -- "$tmp"
+        printf '%sUnable to update %s.%s\n' "$RED" "$RESOLV_CONF" "$RESET" >&2
+        return 1
+    fi
+    rm -f -- "$tmp"
+    printf '%sDNS changed to %s (%s).%s\n' "$GREEN" "$name" "$servers" "$RESET"
+}
+
+restore_dns() {
+    require_root || return 1
+    if [[ ! -f "$BACKUP_FILE" ]]; then
+        printf '%sNo DNS backup was found.%s\n' "$RED" "$RESET" >&2
+        return 1
+    fi
+    if ! cat "$BACKUP_FILE" > "$RESOLV_CONF"; then
+        printf '%sUnable to restore %s.%s\n' "$RED" "$RESOLV_CONF" "$RESET" >&2
+        return 1
+    fi
+    printf '%sOriginal DNS restored from %s.%s\n' "$GREEN" "$BACKUP_FILE" "$RESET"
+}
+
+show_current() {
+    if [[ ! -r "$RESOLV_CONF" ]]; then
+        printf '%sUnable to read %s.%s\n' "$RED" "$RESOLV_CONF" "$RESET" >&2
+        return 1
+    fi
+    cat "$RESOLV_CONF"
+}
+
+list_dns() {
+    local i
+    print_header
+    for i in "${!dns_names[@]}"; do
+        printf '%s%s)%s %s (%s)%s  %s\n' "$BLUE" "$((i + 1))" "$RESET" "${dns_labels[$i]}" "${dns_names[$i]}" "$RESET" "${dns_values[$i]}"
+    done
+}
+
+use_dns() {
+    local requested="$1"
+    local i
+    for i in "${!dns_names[@]}"; do
+        if [[ "$requested" == "${dns_names[$i]}" ]]; then
+            change_dns "${dns_names[$i]}" "${dns_values[$i]}"
+            return
+        fi
+    done
+    printf '%sUnknown DNS provider: %s%s\n' "$RED" "$requested" "$RESET" >&2
+    return 1
+}
+
+dns_menu() {
+    local choice i
+    while true; do
+        list_dns
+        printf '%s00)%s Back\n' "$BLUE" "$RESET"
+        read -r -p 'Select DNS: ' choice || return 1
+        if [[ "$choice" == "00" ]]; then
+            return 0
+        fi
+        for i in "${!dns_names[@]}"; do
+            if [[ "$choice" == "$((i + 1))" ]]; then
+                change_dns "${dns_names[$i]}" "${dns_values[$i]}"
+                return
+            fi
+        done
+        printf '%sInvalid DNS option.%s\n' "$RED" "$RESET"
+    done
+}
+
+install_onedns() {
+    local source
+    source="$(readlink -f -- "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
+    require_root || return 1
+    if [[ "$source" == "$INSTALL_PATH" ]]; then
+        printf '%sOneDNS is already installed.%s\n' "$YELLOW" "$RESET"
+        return 0
+    fi
+    if ! mkdir -p -- "$(dirname -- "$INSTALL_PATH")"; then
+        return 1
+    fi
+    if ! cp -- "$source" "$INSTALL_PATH" || ! chmod 755 -- "$INSTALL_PATH"; then
+        printf '%sInstallation failed.%s\n' "$RED" "$RESET" >&2
+        return 1
+    fi
+    printf '%sInstalled OneDNS at %s.%s\n' "$GREEN" "$INSTALL_PATH" "$RESET"
+}
+
+uninstall_onedns() {
+    local answer
+    require_root || return 1
+    if [[ "${1:-}" != "--yes" ]]; then
+        read -r -p "Uninstall OneDNS? Type 'yes' to confirm: " answer || return 1
+        if [[ "$answer" != "yes" ]]; then
+            printf 'Uninstallation cancelled.\n'
+            return 0
+        fi
+    fi
+    if [[ -e "$INSTALL_PATH" ]]; then
+        if ! rm -f -- "$INSTALL_PATH"; then
+            return 1
+        fi
+        printf '%sOneDNS was removed.%s\n' "$GREEN" "$RESET"
+    else
+        printf '%sOneDNS is not installed.%s\n' "$YELLOW" "$RESET"
+    fi
+    if [[ -e "$BACKUP_FILE" ]]; then
+        printf 'DNS backup retained at %s\n' "$BACKUP_FILE"
+    fi
+}
+
+interactive_menu() {
+    local choice
+    while true; do
+        print_header
+        printf '%s[1]%s DNS options\n' "$BLUE" "$RESET"
+        printf '%s[2]%s Reset DNS (Google)\n' "$BLUE" "$RESET"
+        printf '%s[3]%s List DNS providers\n' "$BLUE" "$RESET"
+        printf '%s[4]%s Show current DNS\n' "$BLUE" "$RESET"
+        printf '%s[5]%s Restore original DNS\n' "$BLUE" "$RESET"
+        printf '%s[6]%s Install system-wide\n' "$BLUE" "$RESET"
+        printf '%s[7]%s Uninstall\n' "$BLUE" "$RESET"
+        printf '%s[00]%s Exit\n' "$BLUE" "$RESET"
+        read -r -p 'Select: ' choice || break
+        case "$choice" in
+            1) dns_menu ;;
+            2) use_dns google ;;
+            3) list_dns ;;
+            4) show_current ;;
+            5) restore_dns ;;
+            6) install_onedns ;;
+            7) uninstall_onedns ;;
+            00|q|Q) break ;;
+            *) printf '%sInvalid command.%s\n' "$RED" "$RESET" ;;
+        esac
+    done
+    return 0
+}
+
+main() {
+    case "${1:-}" in
+        "")
+            interactive_menu
             ;;
-        2)
-            change_dns "reset" "${dns_configs["reset"]}"
+        list)
+            list_dns
             ;;
-        # 3)
-        #     read -p "Enter website URL: " service_s_url
-        #     response=$(curl -s "https://example.com/check?url=${service_s_url}")
-        #     if [[ "$response" == *"support\":true"* && "$response" == *"sanction_status\":true"* ]]; then
-        #         echo -e "${YELLOW}Filtered or 403-supported.${WHITE}"
-        #     elif [[ "$response" == *"support\":false"* && "$response" == *"sanction_status\":false"* ]]; then
-        #         echo -e "${GREEN}Not filtered or unsupported.${WHITE}"
-        #     elif [[ "$response" == *"support\":false"* && "$response" == *"sanction_status\":true"* ]]; then
-        #         echo -e "${RED}Filtered, no 403 support.${WHITE}"
-        #     else
-        #         echo -e "${RED}Unknown response.${WHITE}"
-        #     fi
-        #     ;;
-        5)
-            echo -e "${GREEN}OneDNS is a lightweight DNS tool designed for simplicity and flexibility on Linux systems. Developed by BDadmehr0 on GitHub.${WHITE}"
+        use)
+            if [[ $# -ne 2 ]]; then
+                printf 'Usage: onedns use <name>\n' >&2
+                return 1
+            fi
+            use_dns "$2"
             ;;
-        6)
-            echo -e "${GREEN}$(cat /etc/resolv.conf)${WHITE}"
+        reset)
+            use_dns google
             ;;
-        7)
-            restore_backup_dns
+        current)
+            show_current
             ;;
-        9)
-            uninstall_onedns
+        restore)
+            restore_dns
             ;;
-        00)
-            echo -e "\n${YELLOW}Bye bye${WHITE}"
-            exit 0
+        install)
+            install_onedns
+            ;;
+        uninstall)
+            if [[ $# -eq 2 && "$2" == "--yes" ]]; then
+                uninstall_onedns --yes
+            else
+                uninstall_onedns
+            fi
+            ;;
+        help|-h|--help)
+            usage
             ;;
         *)
-            echo -e "${RED}Invalid command.${WHITE}"
+            printf 'Unknown command: %s\n' "${1:-}" >&2
+            usage >&2
+            return 1
             ;;
     esac
-done
+}
 
+main "$@"
