@@ -1,88 +1,77 @@
 # OneDNS
 
-> Smart DNS Switcher for Linux with Backup and Restore  
-> Written in pure Bash — minimal, fast, and efficient.
+OneDNS is a small Bash DNS switcher for Linux. It keeps a backup of the original resolver configuration, preserves non-nameserver directives, and can restore the backup later.
 
-![Version](https://img.shields.io/badge/version-2.0-blue)
-![License](https://img.shields.io/badge/license-GPLv3-green)
+## Features
 
-## 🚀 About
+- Interactive menu and command-line commands
+- System-wide installation or live use without installation
+- DNS providers including Google, Cloudflare, Quad9, OpenDNS, AdGuard, 403 Online, Electro, and Shecan
+- Backup and restore of `/etc/resolv.conf`
+- Installation through `install.sh` with `curl` or `wget`
+- No package-manager-specific installation steps
 
-**OneDNS** is a lightweight command-line tool for managing DNS settings on Linux systems.  
-It allows you to switch DNS providers with one click, reset to default, and safely restore your original settings from backup.
+## One-line installation
 
-## 🔧 Features
+With `curl`:
 
-- ✅ System-wide installation or live usage (no install needed)
-- ✅ Switch between trusted DNS providers (403, Electro, Shecan)
-- ✅ Reset to Google DNS (8.8.8.8)
-- ✅ Automatic backup of original `/etc/resolv.conf`
-- ✅ Easy restore of backup anytime
-- ✅ Clean uninstallation option
-- 🛑 "Filter check" feature is present in code (commented out for now)
-
-## 📦 Installation
-
-### Live mode (no installation):
 ```bash
-sudo bash onedns.sh
+curl -fsSL https://raw.githubusercontent.com/BDadmehr0/onedns/main/install.sh | bash
 ```
 
-### Install system-wide:
-When prompted, select:
+With `wget`:
+
+```bash
+wget -qO- https://raw.githubusercontent.com/BDadmehr0/onedns/main/install.sh | bash
 ```
-[1] Install (system-wide)
+
+The installer downloads `onedns.sh`, checks its Bash syntax, and installs it as `/usr/local/bin/onedns`. It uses `sudo` when the current user is not root. Bash and either `curl` or `wget` are required.
+
+To install from a local checkout instead:
+
+```bash
+sudo bash install.sh ./onedns.sh
 ```
-Then use it from anywhere with:
+
+## Usage
+
+Run the interactive menu:
+
 ```bash
 sudo onedns
 ```
 
-## 💻 Usage
+Or use a command directly:
 
-You’ll see a menu like this:
-
-```
-[1] Start DNS Options
-[2] Reset DNS (8.8.8.8)
-[5] About
-[6] Show Current DNS
-[7] Restore Original DNS from Backup
-[9] Uninstall OneDNS
-[00] Exit
+```bash
+onedns list
+sudo onedns use google
+sudo onedns reset
+onedns current
+sudo onedns restore
 ```
 
-### DNS Options:
+The interactive menu also provides installation and uninstallation options. Changing DNS or restoring the backup requires root privileges.
 
-- **403 Online** → `10.202.10.202, 10.202.10.102`
-- **Electro** → DNS optimized for unlocking YouTube
-- **Shecan** → Reliable Iranian DNS provider
+## DNS providers
 
-## 🧠 Backup & Restore
+| Name | Servers |
+| --- | --- |
+| Google (`google`) | `8.8.8.8`, `8.8.4.4` |
+| Cloudflare (`cloudflare`) | `1.1.1.1`, `1.0.0.1` |
+| Quad9 (`quad9`) | `9.9.9.9`, `149.112.112.112` |
+| OpenDNS (`opendns`) | `208.67.222.222`, `208.67.220.220` |
+| AdGuard (`adguard`) | `94.140.14.14`, `94.140.15.15` |
+| 403 Online (`default`) | `10.202.10.202`, `10.202.10.102` |
+| Electro (`electro`) | `78.157.42.101`, `78.157.42.100` |
+| Shecan (`shecan`) | `178.22.122.100`, `185.51.200.2` |
 
-The script creates a **one-time backup** of `/etc/resolv.conf` when you first change the DNS.  
-To restore it at any time, select:
+DNS availability depends on the network and provider. The public resolver addresses were checked with A queries for `github.com`; the private `10.202.*` addresses from the original configuration require access to their local network. The original resolver file is saved as `/etc/resolv.conf.onedns.bak` the first time DNS is changed. Uninstallation removes the command but retains that backup so the original configuration can still be recovered.
 
-```
-[7] Restore Original DNS from Backup
-```
+## License
 
-## 🧹 Uninstalling
+This project is licensed under the GNU General Public License v3.0. See [LICENSE](./LICENSE).
 
-You can completely remove OneDNS and its backup using:
-```
-sudo onedns
-# Then select option [9] Uninstall
-```
+## Author
 
-## 📝 License
-
-This project is licensed under the **GNU General Public License v3.0**.  
-See the [LICENSE](./LICENSE) file for details.
-
-
-## 👨‍💻 Author
-
-Made with ❤️ by [@BDadmehr0](https://github.com/BDadmehr0)
-
-If you find this tool useful, feel free to star 🌟 the repo and share it with others!
+Made by [@BDadmehr0](https://github.com/BDadmehr0).
